@@ -87,6 +87,12 @@ The last line of the output is `ALL PASS: 12 of 12 tests passed`.
 
 The library reads the registers of the DMA and of the HPU through `/dev/mem` when it is compiled with `-DHDC_DEVMEM`, so no device tree overlay is needed. Without this flag it uses `/dev/uio0` and `/dev/uio1` as in the original repository.
 
+## Optional single-pass training
+
+With 1024 item memory entries, the full set of 784 image vectors or 617 voice features and 10 levels fits at once. `test/application/single_pass.c` loads the items once per task and sends each class in one transfer. The existing two-pass programs still work with 512 entries.
+
+Run `bash cosim/test_single_pass.sh` from the repository root to compare all 10 image and 26 voice class vectors with the saved board results. The simulation uses 1024-bit vectors and 26-bit counters. The reported cycle counts exclude host file I/O and do not measure elapsed time on the board.
+
 ## Reference
 
 We would greatly appreciate it if you could kindly acknowledge our tool in your research by referencing the following publications:
