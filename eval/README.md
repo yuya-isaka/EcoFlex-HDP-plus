@@ -105,6 +105,10 @@ The script uses the bitstreams in `ecoflex_v05_board/` and `ecoflex_v05b_board/`
 
 `SETTLE` is the time in seconds before the script asks for the reading (default 10), and `SKIP_TASKS=1` leaves out the bitstream with 26-bit counters. The script writes `power_results.tgz`, which holds `power_readings.tsv` (one line for each state: bitstream, state, reading, seconds before the reading, and the line that the load printed) and `power_log.txt`.
 
+For the recorded `hw` states, the same whole-board power reading during alternating learning and inference was used to estimate both energies. For separate readings in a new run, use `SPLIT_PHASES=1 bash run_power.sh`. This replaces each `hw` state with `hw-learn` (repeat learning) and `hw-infer` (learn once before timing, then repeat inference). The settling period begins after setup. Only the repeated phase contributes to the sample count and timing. With all four bitstreams this gives 31 states. The script writes `power_split_out/` and `power_split_results.tgz` separately from the default results.
+
+To check the three hardware modes with synthetic data and Verilator, run `python3 cosim/test_power_modes.py` from the repository root. This checks execution and reporting only. Power readings require the board and meter.
+
 The files in `figures/data/` hold the readings and the energy values that follow from them:
 
 | File | Content |
