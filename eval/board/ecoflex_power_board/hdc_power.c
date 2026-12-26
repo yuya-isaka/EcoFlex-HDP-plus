@@ -2,13 +2,15 @@
 //
 //   hdc_power idle <seconds>
 //   hdc_power sw   <seconds> <data file> [item memory entries]
-//   hdc_power hw   <seconds> <data file> [item memory entries]
+//   hdc_power hw|hw-learn|hw-infer <seconds> <data file> [item memory entries]
 //
 // idle: nothing runs (the program sleeps).
 // sw:   this CPU encodes the samples of the data file in software, one after another.
 // hw:   learning with all train samples, then inference of all test samples, again and
 //       again, with the functions of hdc_bench (train_all, infer_all; 4096 samples in
 //       one transfer). The HPU encodes and bundles; the CPU searches the nearest class.
+// hw-learn: repeat learning only.
+// hw-infer: learn once before timing, then repeat inference only.
 // The load ends after <seconds>, or earlier with SIGTERM or SIGINT; the pass that is
 // running is finished first. One line is printed at the end:
 //   POWER hw <name> seconds=.. passes=.. samples=.. learn_us=.. infer_us=.. check=ok
@@ -30,7 +32,7 @@ int main(int argc, char **argv)
 {
 	if (argc < 3)
 	{
-		v5_fail("usage: hdc_power idle|sw|hw <seconds> [data file] [item memory entries]");
+		v5_fail("usage: hdc_power idle|sw|hw|hw-learn|hw-infer <seconds> [data file] [item memory entries]");
 	}
 	const char *mode = argv[1];
 	const double secs = atof(argv[2]);
@@ -50,18 +52,24 @@ int main(int argc, char **argv)
 		printf("POWER idle - seconds=%.1f\n", now() - t0);
 		return 0;
 	}
-	if (strcmp(mode, "sw") && strcmp(mode, "hw"))
+	const int learn = !strcmp(mode, "hw") || !strcmp(mode, "hw-learn");
+	const int infer = !strcmp(mode, "hw") || !strcmp(mode, "hw-infer");
+	if (strcmp(mode, "sw") && !learn && !infer)
 	{
-		v5_fail("the mode is idle, sw or hw");
+		v5_fail("the mode is idle, sw, hw, hw-learn or hw-infer");
 	}
 	if (argc < 4)
 	{
-		v5_fail("sw and hw need a data file");
+		v5_fail("this mode needs a data file");
 	}
 	const int items = argc > 4 ? atoi(argv[4]) : 1024;
 	ds_t d;
 	memset(&d, 0, sizeof d);
 	ds_load(&d, argv[3]);
+	if (!d.ntr || (infer && !d.nte))
+	{
+		v5_fail("missing samples for the selected mode");
+	}
 	v5_t v;
 	v5_init(&v, items, d.F, d.T, d.L, 20261212u);
 	uint32_t first_ref[V5_W];
@@ -84,6 +92,8 @@ int main(int argc, char **argv)
 			}
 		}
 		const double el = now() - t0;
+		if (!done)
+			v5_fail("no sample completed");
 		printf("POWER sw %s seconds=%.1f samples=%lu us=%.3f\n", d.name, el, done, el * 1e6 / (double)done);
 		return 0;
 	}
@@ -116,6 +126,13 @@ int main(int argc, char **argv)
 			check = "FIRST_SAMPLE_DIFFERS";
 		}
 	}
+	if (!learn)
+	{
+		tm_t setup = {0};
+		train_all(&v, &d, B, K, cv, encbuf, order, &setup);
+	}
+	if (!learn || !infer)
+		fprintf(stderr, "READY %s\n", mode);
 	tm_t tt, ti;
 	memset(&tt, 0, sizeof tt);
 	memset(&ti, 0, sizeof ti);
@@ -124,25 +141,27 @@ int main(int argc, char **argv)
 	const double t0 = now();
 	while (!stop_now && now() - t0 < secs)
 	{
-		train_all(&v, &d, B, K, cv, encbuf, order, &tt);
-		infer_all(&v, &d, B, cv, pred, &ti);
+		if (learn)
+			train_all(&v, &d, B, K, cv, encbuf, order, &tt);
+		if (infer)
+			infer_all(&v, &d, B, cv, pred, &ti);
 		if (passes == 0)
 		{
-			memcpy(cv0, cv, (size_t)d.C * V5_BYTES);
-			memcpy(pred0, pred, d.nte);
+			if (learn)
+				memcpy(cv0, cv, (size_t)d.C * V5_BYTES);
+			if (infer)
+				memcpy(pred0, pred, d.nte);
 		}
-		else if (memcmp(cv0, cv, (size_t)d.C * V5_BYTES) || memcmp(pred0, pred, d.nte))
+		else if ((learn && memcmp(cv0, cv, (size_t)d.C * V5_BYTES)) ||
+				 (infer && memcmp(pred0, pred, d.nte)))
 		{
 			changed++; // every pass must give the class vectors and classes of the first pass
 		}
 		passes++;
 	}
 	const double el = now() - t0;
-	unsigned correct = 0;
-	for (unsigned s = 0; s < d.nte; s++)
-	{
-		correct += pred0[s] == d.yte[s];
-	}
+	if (!passes)
+		v5_fail("no pass completed");
 #ifdef HDC_STUB
 	check = "no_hardware";
 #else
@@ -155,8 +174,17 @@ int main(int argc, char **argv)
 		check = "RESULTS_CHANGED";
 	}
 #endif
-	printf("POWER hw %s seconds=%.1f passes=%lu samples=%lu learn_us=%.3f infer_us=%.3f accuracy=%.2f check=%s\n", d.name, el, passes,
-		   passes * (unsigned long)(d.ntr + d.nte), passes ? tm_sum(&tt) * 1e6 / ((double)passes * d.ntr) : 0.0,
-		   passes ? tm_sum(&ti) * 1e6 / ((double)passes * d.nte) : 0.0, 100.0 * correct / d.nte, check);
+	const unsigned samples = (learn ? d.ntr : 0) + (infer ? d.nte : 0);
+	printf("POWER %s %s seconds=%.1f passes=%lu samples=%lu", mode, d.name, el, passes, passes * samples);
+	if (learn)
+		printf(" learn_us=%.3f", tm_sum(&tt) * 1e6 / ((double)passes * d.ntr));
+	if (infer)
+	{
+		unsigned correct = 0;
+		for (unsigned s = 0; s < d.nte; s++)
+			correct += pred0[s] == d.yte[s];
+		printf(" infer_us=%.3f accuracy=%.2f", tm_sum(&ti) * 1e6 / ((double)passes * d.nte), 100.0 * correct / d.nte);
+	}
+	printf(" check=%s\n", check);
 	return strcmp(check, "ok") && strcmp(check, "no_hardware") ? 1 : 0;
 }

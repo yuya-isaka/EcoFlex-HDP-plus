@@ -11,6 +11,7 @@
 # Usage (on the board, as root, in a Jupyter terminal):
 #   cd /home/xilinx/jupyter_notebooks/ecoflex_power_board
 #   bash run_power.sh
+#   SPLIT_PHASES=1 bash run_power.sh   # separate learning and inference readings
 #
 # States:
 #   bitstream with 26-bit counters (../ecoflex_v05_board/ecoflex_v05_cw26_m1024.bit):
@@ -40,7 +41,14 @@ UP=$(dirname "$HERE")
 REPO=${REPO:-$(ls -d "$UP"/EcoFlex-HDP* "$HERE"/EcoFlex-HDP* 2>/dev/null | head -1)}
 KO=${KO:-$(ls "$UP"/udmabuf-master/u-dma-buf.ko "$HERE"/u-dma-buf.ko 2>/dev/null | head -1)}
 BASEFLAGS=${FLAGS:--DHDC_DEVMEM}
-OUT=$HERE/power_out
+SPLIT_PHASES=${SPLIT_PHASES:-0}
+case "$SPLIT_PHASES" in
+	0) PREFIX=power ;;
+	1) PREFIX=power_split ;;
+	*) echo "ERROR: SPLIT_PHASES must be 0 or 1"; exit 1 ;;
+esac
+OUT=$HERE/${PREFIX}_out
+ARCHIVE=$HERE/${PREFIX}_results.tgz
 LOG=$OUT/power_log.txt
 TSV=$OUT/power_readings.tsv
 STUB=0; [[ "$BASEFLAGS" == *HDC_STUB* ]] && STUB=1
@@ -133,6 +141,12 @@ state_power() {
 	"$BIN/hdc_power" "$@" > "$OUT/tmp_load.txt" 2>&1 &
 	local pid=$!
 	sleep 1
+	if [[ $1 == hw-learn || $1 == hw-infer ]]; then
+		# Start the settling period only after setup (including any training).
+		while kill -0 "$pid" 2>/dev/null && ! grep -q "^READY $1$" "$OUT/tmp_load.txt"; do
+			sleep 1
+		done
+	fi
 	if ! kill -0 $pid 2>/dev/null; then
 		echo "ERROR: the load of [$text] ended at once:"; tail -3 "$OUT/tmp_load.txt"
 		NO=$((NO + 1)); READING=""; WAITED=0; record "$st" "load failed: $(tail -1 "$OUT/tmp_load.txt")"; return
@@ -254,7 +268,12 @@ if dma and top:
 		f=$HERE/data_$t.bin
 		nf=$(od -An -tu4 -j8 -N4 "$f" | tr -d ' '); nl=$(od -An -tu4 -j16 -N4 "$f" | tr -d ' ')
 		if [ $((nf + nl)) -gt "$ITEMS" ]; then echo "data_$t.bin does not fit into $ITEMS entries: skipped"; continue; fi
-		state_power "$NAME: learning and inference of $t on the HPU" "hw $t" hw "$HOLDMAX" "$f" "$ITEMS"
+		if [ "$SPLIT_PHASES" = 1 ]; then
+			state_power "$NAME: learning of $t on the HPU" "hw-learn $t" hw-learn "$HOLDMAX" "$f" "$ITEMS"
+			state_power "$NAME: inference of $t on the HPU" "hw-infer $t" hw-infer "$HOLDMAX" "$f" "$ITEMS"
+		else
+			state_power "$NAME: learning and inference of $t on the HPU" "hw $t" hw "$HOLDMAX" "$f" "$ITEMS"
+		fi
 	done
 	if [ $STUB = 0 ]; then
 		unset HDC_DST_SYNC
@@ -266,5 +285,5 @@ rm -f "$OUT/tmp_load.txt" "$OUT/tmp_task.txt"
 echo
 echo "== readings"
 column -t -s "$(printf '\t')" "$TSV" 2>/dev/null || cat "$TSV"
-(cd "$OUT" && tar czf "$HERE/power_results.tgz" --exclude='bin_*' --exclude='hold_*.bin' .)
-echo "== done: $HERE/power_results.tgz"
+(cd "$OUT" && tar czf "$ARCHIVE" --exclude='bin_*' --exclude='hold_*.bin' .)
+echo "== done: $ARCHIVE"
