@@ -402,19 +402,15 @@ module top
 
     // AXI Lite Slave State --------------
 
-    reg [ 3:0 ]           state;
+    // Each direction can have one outstanding transaction. Accepting a
+    // write channel must not discard an address accepted on the read channel.
+    reg [ 1:0 ] state;
+    reg AR1, AR2;
 
-    wire INI = ( state == 4'b0000 );
-
-    wire AW  = ( state == 4'b0001 );
-
-    wire W   = ( state == 4'b0010 );
-
-    wire AWW = ( state == 4'b0011 );
-
-    wire AR1 = ( state == 4'b0100 );
-
-    wire AR2 = ( state == 4'b1000 );
+    wire INI = ( state == 2'b00 );
+    wire AW  = ( state == 2'b01 );
+    wire W   = ( state == 2'b10 );
+    wire AWW = ( state == 2'b11 );
 
     // -----------------------------------
 
@@ -442,7 +438,7 @@ module top
 
     assign S_AXI_WREADY  = INI | AW;
 
-    assign S_AXI_ARREADY = INI;
+    assign S_AXI_ARREADY = ~( AR1 | AR2 );
 
     assign S_AXI_BVALID  = AWW;
 
@@ -454,10 +450,9 @@ module top
         // リセット
         if ( ~S_AXI_ARESETN ) begin
 
-            state <= 4'b0000;
+            state <= 2'b00;
             write_addr <= 0;
             write_data <= 0;
-            read_addr <= 0;
 
         end
 
@@ -467,7 +462,7 @@ module top
             if ( S_AXI_AWVALID & S_AXI_WVALID ) begin
 
                 // go AWW
-                state <= 4'b0011;
+                state <= 2'b11;
                 write_addr[ 11:2 ] <= S_AXI_AWADDR[ 11:2 ];
                 write_data[ 31:0 ] <= S_AXI_WDATA[ 31:0 ];
 
@@ -476,7 +471,7 @@ module top
             else if ( S_AXI_AWVALID ) begin
 
                 // go AW
-                state <= 4'b0001;
+                state <= 2'b01;
                 write_addr[ 11:2 ] <= S_AXI_AWADDR[ 11:2 ];
 
             end
@@ -484,16 +479,8 @@ module top
             else if ( S_AXI_WVALID ) begin
 
                 // go W
-                state <= 4'b0010;
+                state <= 2'b10;
                 write_data[ 31:0 ] <= S_AXI_WDATA[ 31:0 ];
-
-            end
-
-            else if ( S_AXI_ARVALID ) begin
-
-                // go AR1
-                state <= 4'b0100;
-                read_addr[ 11:2 ] <= S_AXI_ARADDR[ 11:2 ];
 
             end
 
@@ -505,7 +492,7 @@ module top
             if ( S_AXI_WVALID ) begin
 
                 // go AWW
-                state <= 4'b0011;
+                state <= 2'b11;
                 write_data[ 31:0 ] <= S_AXI_WDATA[ 31:0 ];
 
             end
@@ -518,7 +505,7 @@ module top
             if ( S_AXI_AWVALID ) begin
 
                 // go AWW
-                state <= 4'b0011;
+                state <= 2'b11;
                 write_addr[ 11:2 ] <= S_AXI_AWADDR[ 11:2 ];
 
             end
@@ -531,27 +518,7 @@ module top
             if ( S_AXI_BREADY ) begin
 
                 // go INI
-                state <= 4'b0000;
-
-            end
-
-        end
-
-        // AR1
-        else if ( AR1 ) begin
-
-            // go AR2
-            state <= 4'b1000;
-
-        end
-
-        // AR2
-        else if ( AR2 ) begin
-
-            if ( S_AXI_RREADY ) begin
-
-                // go INI
-                state <= 4'b0000;
+                state <= 2'b00;
 
             end
 
@@ -559,6 +526,20 @@ module top
 
     end
 
+    // Register the address, then hold the read response until accepted.
+    always @( posedge S_AXI_ACLK ) begin
+        if ( ~S_AXI_ARESETN ) begin
+            read_addr <= 0;
+            AR1 <= 1'b0;
+            AR2 <= 1'b0;
+        end
+        else begin
+            AR1 <= S_AXI_ARVALID & S_AXI_ARREADY;
+            if ( S_AXI_ARVALID & S_AXI_ARREADY )
+                read_addr <= S_AXI_ARADDR[ 11:2 ];
+            AR2 <= AR1 | ( AR2 & ~S_AXI_RREADY );
+        end
+    end
 
     //================================================================
 
