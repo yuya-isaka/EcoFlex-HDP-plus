@@ -337,6 +337,8 @@ static inline const uint32_t *v5_results(unsigned n)
 static void v5_im_load(v5_t *v)
 {
 	hdc_items_load((const uint32_t *)v->im, (unsigned)v->items);
+	// A different task may have replaced the program in the shared HPU.
+	v->prog_state = 0;
 	v->max_chunk = 0;
 }
 
