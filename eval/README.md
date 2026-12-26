@@ -81,6 +81,8 @@ python3 train/run_ldc.py <output folder> ucihar 12  256,512,1024 0,1,2,3,4 2
 python3 train/run_ldc.py <output folder> cardio 150 256,512,1024 0,1,2,3,4 2
 ```
 
+Each completed run writes `ldc_<task>.json` alongside `ldc_<task>.csv`. It records the training arguments and settings, Python, NumPy and SciPy versions, OS and architecture, and SHA-256 digests of the input data, `run_ldc.py` and `ldc_train.py`. Use a separate output folder for each run of the same task to retain the files for comparison. Identical settings do not guarantee bitwise identical results across numerical libraries and processors.
+
 The arguments are the output folder, the dataset, the number of epochs, the vector lengths, the seeds, and the number of processes. `ldc_check.c` computes the accuracy of the trained vectors with the software model in `hdc_v05.h`:
 
 ```
