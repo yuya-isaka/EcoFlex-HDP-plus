@@ -12,7 +12,17 @@ This folder holds the programs, scripts, and results of the evaluation with RTL 
 | FPGA resources | `../fpga/run_v05.tcl` | | `resources.csv` |
 | Power of the board, read on a USB power meter | `board/ecoflex_power_board/run_power.sh` | `power_readings.tsv`, `power_log.txt` | `power.csv`, `energy_tasks.csv`, `energy_datasets.csv` |
 
-The `*_summary.txt` files in `results/` are the summaries that the scripts wrote on the board. Times in the figures are medians of five repetitions.
+The `*_summary.txt` files in `results/` are the summaries that the scripts wrote on the board. The three timing figures use the following measurements:
+
+- `seq_time.csv` uses the mean of runs 2 and 3 of the learning phase on `ecoflex_v05_cw26_m1024`. Run 1 is excluded.
+- `encoding_ways.csv` is a copy of `results/cmp14.csv`. The plot uses the median of five repetitions for each method. A (CPU) and B (sequencer, one sample per transfer) use setting 1, with the receive buffer uncached. C (sequencer, up to 4096 samples per transfer) uses setting 2, with the receive buffer cached.
+- `sample_time.csv` uses setting 2 (`/2 cache`) and a batch size of 4096. Each part of the stacked bar sums the medians of its components over five repetitions. For learning, input preparation includes grouping the samples by class. The benchmark takes the median of the total time separately, so `total_us` can differ slightly from the sum of the parts.
+
+To reproduce and check the sample times from `results/v05b_bench.csv` using the Python standard library, run from `eval/`:
+
+```
+python3 figures/sample_time.py | cmp - figures/data/sample_time.csv
+```
 
 ## Board programs (`board/`)
 

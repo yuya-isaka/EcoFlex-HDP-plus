@@ -12,7 +12,8 @@
 # 1024 entries), or a *.bit file with its .hwh file in this folder.
 # Each dataset is run with two settings of the receive buffer:
 #   1  as in the DATE version (CPU cache off)
-#   2  CPU cache on (the setting of the times in the article)
+#   2  CPU cache on
+# The encoding figure uses setting 1 for A and B and setting 2 for C.
 # Results go to cmp14_results.tgz in this folder. Nothing outside this folder is changed.
 
 set -u
