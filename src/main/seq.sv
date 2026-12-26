@@ -124,7 +124,9 @@ module seq
     reg [ 5:0 ]         hp;
     // 先頭から先に入っているバイト数
     // 負の値は、これから届くデータのうち読み捨てる分
-    reg signed [ 15:0 ] avail;
+    // Cover a skip of the full 64 MiB send buffer before input arrives.
+    localparam AVW = 27;
+    reg signed [ AVW-1:0 ] avail;
     // 転送の最後の語を受け取った
     reg                 eos;
     reg                 ready_r;
@@ -145,7 +147,7 @@ module seq
               end
 
     // データを使うSTEPを進めてよい
-    wire                have = eos | ( ~avail[ 15 ] & ( avail[ 14:5 ] != 10'd0 ) );
+    wire                have = eos | ( avail >= 32 );
 
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -187,10 +189,10 @@ module seq
 
 
     // 次の値の候補を先に作っておき、最後に loop_end で選ぶ
-    wire signed [ 15:0 ] inc     = accept ? 16'sd4 : 16'sd0;
-    wire signed [ 15:0 ] a_keep  = avail + inc;
-    wire signed [ 15:0 ] a_loop  = avail + inc - $signed( { 12'd0, top_adv } );
-    wire signed [ 15:0 ] a_adv   = avail + inc - $signed( { 4'd0, u[ 21:10 ] } );
+    wire signed [ AVW-1:0 ] inc     = accept ? 4 : 0;
+    wire signed [ AVW-1:0 ] a_keep  = avail + inc;
+    wire signed [ AVW-1:0 ] a_loop  = avail + inc - $signed( { {(AVW-4){1'b0}}, top_adv } );
+    wire signed [ AVW-1:0 ] a_adv   = avail + inc - $signed( { {(AVW-12){1'b0}}, u[ 21:10 ] } );
 
     wire [ 5:0 ]        hp_loop  = hp + { 2'd0, top_adv };
     wire [ 5:0 ]        hp_adv   = hp + u[ 15:10 ];
@@ -216,7 +218,7 @@ module seq
                       sp <= 2'd0;
                       wp <= 4'd0;
                       hp <= 6'd0;
-                      avail <= 16'sd0;
+                      avail <= '0;
                       eos <= 1'b0;
                       ready_r <= 1'b1;
 
@@ -238,7 +240,7 @@ module seq
                       end
 
                       // 1サイクル前の値で決める (次に4バイト増えても64を超えない)
-                      ready_r <= avail[ 15 ] | ( avail[ 14:0 ] <= 15'd56 );
+                      ready_r <= ( avail <= 56 );
 
                       avail <= loop_end ? a_loop : is_adv ? a_adv : a_keep;
                       hp <= loop_end ? hp_loop : is_adv ? hp_adv : hp;

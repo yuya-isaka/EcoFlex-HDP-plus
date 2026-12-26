@@ -6,6 +6,7 @@
 //                        run-mode transfers (as a DMA that pauses would do)
 //              STALLCOM=1  the same for item memory transfers
 //              OSTALL=p  the receiver is not ready in p percent of the cycles
+//              INPUT_DELAY=n   wait n cycles before sending stream_n data
 //              SIM_CYCLES=file   append "run_cycles total_cycles" at exit
 #include <cstdio>
 #include <cstdlib>
@@ -110,6 +111,8 @@ extern "C" void sim_stream_n(const void *buf, unsigned nbytes, unsigned nresults
     unsigned long pos = 0;
     const unsigned long long c0 = cyc;
     outw.clear(); tlast_at.clear();
+    const char *delay = getenv("INPUT_DELAY");
+    for (int i = delay ? atoi(delay) : 0; i > 0; --i) tick();
     while (pos < n) {
         bool v = !stall_pct || rand() % 100 >= stall_pct;
         uint32_t w = b[4 * pos] | b[4 * pos + 1] << 8 | b[4 * pos + 2] << 16 | (uint32_t)b[4 * pos + 3] << 24;
