@@ -69,7 +69,11 @@ module stream_ctrl
 
 
 
-    // ラスト命令が発行された後に、dst_readyが落ちている場合を考慮
+    // A free output register can take the first word even if the receiver
+    // waits for VALID. Freeze data, VALID and TLAST together on backpressure.
+    wire advance = ~dst_valid | dst_ready;
+
+    // 出力レジスタが空くまでラスト命令を保持
     // ラスト命令が発行された事実を保持
     reg         last_keep;
 
@@ -108,7 +112,7 @@ module stream_ctrl
 
                     stream_ok = 1'b0;
 
-                    if ( ( last_nn | last_keep) & dst_ready ) begin
+                    if ( ( last_nn | last_keep) & advance ) begin
 
                         stream_ok = 1'b1;
 
@@ -129,7 +133,7 @@ module stream_ctrl
 
                   end
 
-                  else if ( dst_ready ) begin
+                  else if ( advance ) begin
 
                       stream_ok_keep <= stream_ok;
 
@@ -163,7 +167,7 @@ module stream_ctrl
 
                   // stream_active <= stream_okはだめ
                   // 一度stream_okが立ったら、stream_activeの値は保持する （last_streamが立った時に落とす）
-                  else if ( dst_ready & stream_ok ) begin
+                  else if ( advance & stream_ok ) begin
 
                       stream_active <= 1'b1;
 
@@ -184,7 +188,7 @@ module stream_ctrl
 
                   end
 
-                  else if ( dst_ready ) begin
+                  else if ( advance ) begin
 
                       dst_valid <= stream_active;
 
@@ -194,7 +198,7 @@ module stream_ctrl
 
 
     // 引き金: stream_active
-    assign stream_v = dst_ready & stream_active;
+    assign stream_v = advance & stream_active;
 
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -207,7 +211,7 @@ module stream_ctrl
 
                     start = 1'b0;
 
-                    if ( dst_ready & stream_ok_keep ) begin
+                    if ( advance & stream_ok_keep ) begin
 
                         start = 1'b1;
 
@@ -235,7 +239,7 @@ module stream_ctrl
             .start( start ),
             .clk( clk ),
             .rst( rst ),
-            .en( dst_ready ),
+            .en( advance ),
 
 
             // out
@@ -260,7 +264,7 @@ module stream_ctrl
 
                   end
 
-                  else if ( dst_ready ) begin
+                  else if ( advance ) begin
 
                       dst_last_i <= stream_active & last_stream;
 
