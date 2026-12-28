@@ -177,25 +177,18 @@ hv_t **hv_make_imem_new(const uint32_t size)
 
 			if (num_remain > 32)
 			{
-				// ↓ だめ
-				// uint32_t mask = 1 << 32 - 1;
-				// ↓ これでもいい
-				// uint32_t test_mask = -1;
-				uint32_t mask = 4294967295;
-				conv_result.data_0 = conv.data_0 ^ mask;
-				mask = 1 << (num_remain - 32) - 1;
+				conv_result.data_0 = ~conv.data_0;
+				uint32_t mask = 1u << (num_remain - 32 - 1);
 				conv_result.data_1 = conv.data_1 ^ mask;
 			}
 			else
 			{
-				uint32_t mask = 1 << num_remain - 1;
+				uint32_t mask = 1u << (num_remain - 1);
 				conv_result.data_0 = conv.data_0 ^ mask;
 				conv_result.data_1 = conv.data_1;
 			}
 
 			result[i][num] = conv_result.data;
-			// hv_t mask = 1 << num_remain - 1;
-			// result[i][num] = result[0][num] ^ mask;
 		}
 
 		// int tmp_num = 0;
@@ -226,7 +219,7 @@ hv_t **hv_make_imem_new(const uint32_t size)
 		}
 		if (num_remain != 0)
 		{
-			hv_t mask = 1 << num_remain - 1;
+			hv_t mask = 1u << (num_remain - 1);
 			result[i][num] = result[0][num] ^ mask;
 		}
 
