@@ -123,7 +123,10 @@ The files in `figures/data/` hold the readings and the energy values that follow
 | `energy_tasks.csv` | energy of the learning of the three recognition tasks: `energy_j` = `power_w` x `exec_s`, where `exec_s` is the execution time in `seq_time.csv`. `hold_s` is the time of one repetition during the power run, and `differ` is the number of results that differed from the earlier results (0) |
 | `energy_datasets.csv` | energy for one sample of the learning and of the inference: `energy_uj` = `power_w` x `time_fig_us`, where `time_fig_us` is the time in `sample_time.csv`. `time_run_us` is the time for one sample during the power run, `energy_run_uj` is the energy with that time, and `time_diff_pct` is the difference between the two times |
 
-The energy of the encoding of UCIHAR by software is the reading of the state `sw ucihar` times the time for one sample that the load printed (`us=` in `power_readings.tsv`).
+For the 1024-bit UCIHAR comparison, use the board power readings from `results/power_readings.tsv` and the times from the same benchmark run as Fig. 6 (`results/v05b_bench.csv`, tag `ecoflex_v05_cw16_m1024/2 cache`, task `ucihar`).
+
+- Encoding time: divide the CPU time (`sw_enc`, 1862.7996 µs) by the HPU time (`enc_total`, 13.9537 µs) to get 133×. The CPU time is the average per sample over one pass through the training and test sets.
+- Energy per sample: compare CPU encoding (`sw ucihar`, 2.98 W × 1862.7996 µs) with HPU learning (`hw ucihar`, 3.95 W × 13.6014 µs from `train_total`). The ratio is 103×. The `us=` value in the power log measures the separate power run.
 
 ## Figures (`figures/`)
 
