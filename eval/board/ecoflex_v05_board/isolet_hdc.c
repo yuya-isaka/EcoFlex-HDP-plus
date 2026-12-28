@@ -167,7 +167,8 @@ int main()
 			Level[i][j] = ~Level[0][j];
 			// printf("%d: 反転%u:%u\n", i, Level[i][j], Level[0][j]);
 		}
-		uint32_t mask = 1 << num_remain - 1;
+		// When the flipped prefix ends on a word boundary, keep the next word unchanged.
+		uint32_t mask = num_remain ? 1u << (num_remain - 1) : 0u;
 		Level[i][num] = Level[0][num] ^ mask;
 
 		for (int j = num + 1; j < 32; j++)
