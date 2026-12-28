@@ -24,6 +24,17 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def blas_info():
+    # Query the worker after training, when its numerical libraries are loaded.
+    try:
+        from threadpoolctl import threadpool_info
+    except ImportError:
+        return None
+    fields = ('internal_api', 'version', 'num_threads', 'threading_layer', 'architecture')
+    return [dict({key: lib.get(key) for key in fields}, library=Path(lib['filepath']).name)
+            for lib in threadpool_info() if lib['user_api'] == 'blas']
+
+
 def run_metadata(task, epochs, dims, seeds, workers):
     files = [Path(DATA) / f'data_{task}.bin', Path(__file__), Path(lt.__file__)]
     return {
@@ -31,6 +42,7 @@ def run_metadata(task, epochs, dims, seeds, workers):
         'training': {'lr': LR, 'gamma': GAMMA, 'batch': BATCH, 'clipw': CLIP, 'validation_fraction': VAL},
         'environment': {
             'python': platform.python_version(), 'numpy': np.__version__, 'scipy': scipy.__version__,
+            'blas_by_job': {},
             'os': platform.system(), 'release': platform.release(), 'machine': platform.machine(),
         },
         'sha256': {path.name: file_digest(path) for path in files},
@@ -59,8 +71,9 @@ def job(a):
     lt.to_bits(m['Cb']).astype('<u4').tofile(f'{out}/cv_{task}_d{D}_s{seed}.bin')
     pred.astype(np.uint8).tofile(f'{out}/pred_{task}_d{D}_s{seed}.bin')
     json.dump(m['hist'], open(f'{out}/hist_{task}_d{D}_s{seed}.json', 'w'))
-    return dict(task=task, bits=D, seed=seed, epochs=epochs, best_epoch=m['epoch'], val=m['val'], train=m['train'],
-                test_learned=test_learned, test_bits=test_bits, test_onepass=one, test_retrain=retr, seconds=round(time.time() - t0, 1))
+    row = dict(task=task, bits=D, seed=seed, epochs=epochs, best_epoch=m['epoch'], val=m['val'], train=m['train'],
+               test_learned=test_learned, test_bits=test_bits, test_onepass=one, test_retrain=retr, seconds=round(time.time() - t0, 1))
+    return row, blas_info()
 
 
 if __name__ == '__main__':
@@ -72,7 +85,12 @@ if __name__ == '__main__':
     jobs = [(out, task, epochs, D, s) for D in sorted(dims, reverse=True) for s in seeds]
     rows = []
     with Pool(workers) as p:
-        for r in p.imap_unordered(job, jobs):
+        for r, blas in p.imap_unordered(job, jobs):
+            tag = f"d{r['bits']}_s{r['seed']}"
+            metadata['environment']['blas_by_job'][tag] = blas
+            for kind in ('im', 'cv'):
+                path = Path(out) / f'{kind}_{task}_{tag}.bin'
+                metadata['sha256'][path.name] = file_digest(path)
             rows.append(r)
             print(json.dumps(r), flush=True)
     import csv
