@@ -1,7 +1,11 @@
 # Runs the learned item memory study: one job per (task, dimension, seed).
 # usage: python3 run_ldc.py <out folder> <task> <epochs> <dims, comma> <seeds, comma> [workers]
 import sys, os, json, time
+import hashlib
+import platform
+from pathlib import Path
 import numpy as np
+import scipy
 from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -10,6 +14,39 @@ import ldc_train as lt
 # folder with data_<task>.bin made by eval/board/ecoflex_v05_board/make_data.py
 DATA = os.environ.get('HDC_DATA', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data'))
 LR, GAMMA, BATCH, CLIP, VAL = 0.01, 10.0, 64, 1.0, 0.15
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def blas_info():
+    # Query the worker after training, when its numerical libraries are loaded.
+    try:
+        from threadpoolctl import threadpool_info
+    except ImportError:
+        return None
+    fields = ('internal_api', 'version', 'num_threads', 'threading_layer', 'architecture')
+    return [dict({key: lib.get(key) for key in fields}, library=Path(lib['filepath']).name)
+            for lib in threadpool_info() if lib['user_api'] == 'blas']
+
+
+def run_metadata(task, epochs, dims, seeds, workers):
+    files = [Path(DATA) / f'data_{task}.bin', Path(__file__), Path(lt.__file__)]
+    return {
+        'task': task, 'epochs': epochs, 'bits': dims, 'seeds': seeds, 'workers': workers,
+        'training': {'lr': LR, 'gamma': GAMMA, 'batch': BATCH, 'clipw': CLIP, 'validation_fraction': VAL},
+        'environment': {
+            'python': platform.python_version(), 'numpy': np.__version__, 'scipy': scipy.__version__,
+            'blas_by_job': {},
+            'os': platform.system(), 'release': platform.release(), 'machine': platform.machine(),
+        },
+        'sha256': {path.name: file_digest(path) for path in files},
+    }
 
 
 def job(a):
@@ -34,8 +71,9 @@ def job(a):
     lt.to_bits(m['Cb']).astype('<u4').tofile(f'{out}/cv_{task}_d{D}_s{seed}.bin')
     pred.astype(np.uint8).tofile(f'{out}/pred_{task}_d{D}_s{seed}.bin')
     json.dump(m['hist'], open(f'{out}/hist_{task}_d{D}_s{seed}.json', 'w'))
-    return dict(task=task, bits=D, seed=seed, epochs=epochs, best_epoch=m['epoch'], val=m['val'], train=m['train'],
-                test_learned=test_learned, test_bits=test_bits, test_onepass=one, test_retrain=retr, seconds=round(time.time() - t0, 1))
+    row = dict(task=task, bits=D, seed=seed, epochs=epochs, best_epoch=m['epoch'], val=m['val'], train=m['train'],
+               test_learned=test_learned, test_bits=test_bits, test_onepass=one, test_retrain=retr, seconds=round(time.time() - t0, 1))
+    return row, blas_info()
 
 
 if __name__ == '__main__':
@@ -43,14 +81,23 @@ if __name__ == '__main__':
     dims = [int(x) for x in sys.argv[4].split(',')]; seeds = [int(x) for x in sys.argv[5].split(',')]
     workers = int(sys.argv[6]) if len(sys.argv) > 6 else 2
     os.makedirs(out, exist_ok=True)
+    metadata = run_metadata(task, epochs, dims, seeds, workers)
     jobs = [(out, task, epochs, D, s) for D in sorted(dims, reverse=True) for s in seeds]
     rows = []
     with Pool(workers) as p:
-        for r in p.imap_unordered(job, jobs):
+        for r, blas in p.imap_unordered(job, jobs):
+            tag = f"d{r['bits']}_s{r['seed']}"
+            metadata['environment']['blas_by_job'][tag] = blas
+            for kind in ('im', 'cv'):
+                path = Path(out) / f'{kind}_{task}_{tag}.bin'
+                metadata['sha256'][path.name] = file_digest(path)
             rows.append(r)
             print(json.dumps(r), flush=True)
     import csv
     with open(f'{out}/ldc_{task}.csv', 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader()
         for r in sorted(rows, key=lambda r: (-r['bits'], r['seed'])): w.writerow(r)
+    with open(f'{out}/ldc_{task}.json', 'w') as f:
+        json.dump(metadata, f, indent=2, sort_keys=True)
+        f.write('\n')
     print('done', task, len(rows))
